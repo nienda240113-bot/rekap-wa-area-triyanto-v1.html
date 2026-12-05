@@ -131,6 +131,14 @@
       margin: 0;
     }
     .hint code { background: #e2e8f0; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+    .checklist { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 12px 0; }
+    .check-item { display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: #f8fafc; font-size: 12px; font-weight: 700; }
+    .check-mark { width: 21px; height: 21px; flex: 0 0 21px; display: grid; place-items: center; border-radius: 50%; background: #e2e8f0; color: #64748b; font-size: 13px; }
+    .check-item.done { border-color: #86efac; background: #f0fdf4; color: #166534; }
+    .check-item.done .check-mark { background: #16a34a; color: white; }
+    .check-meta { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 0 0 10px; }
+    .recap-output { min-height: 220px; }
+    @media (max-width: 380px) { .checklist { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -222,6 +230,28 @@
   </div>
 
   <div class="card">
+    <label>Checklist Absen PIC Marketing</label>
+    <p class="check-meta" id="checkMeta">Memeriksa laporan tersimpan di Google Sheets...</p>
+    <div class="checklist" id="checklist">
+      <div class="check-item"><span class="check-mark">…</span> PSM</div>
+      <div class="check-item"><span class="check-mark">…</span> PWP</div>
+      <div class="check-item"><span class="check-mark">…</span> SERTIS</div>
+      <div class="check-item"><span class="check-mark">…</span> SUEGER</div>
+      <div class="check-item"><span class="check-mark">…</span> CEBAN</div>
+      <div class="check-item"><span class="check-mark">…</span> MEMBER</div>
+      <div class="check-item"><span class="check-mark">…</span> CONTRIBUSI MEMBER</div>
+      <div class="check-item"><span class="check-mark">…</span> TOYS</div>
+      <div class="check-item"><span class="check-mark">…</span> TELUR</div>
+    </div>
+    <label for="recapOutput">Pesan Rekapan Absen WhatsApp</label>
+    <textarea id="recapOutput" class="recap-output" readonly></textarea>
+    <div class="actions-2">
+      <button class="btn btn-copy" onclick="copyRecap()">📋 Salin Rekapan</button>
+      <button class="btn btn-wa" onclick="sendRecapWA()">📲 Kirim Rekapan</button>
+    </div>
+  </div>
+
+  <div class="card">
     <p class="hint">
       <strong>Catatan:</strong> Jika muncul pesan gagal memuat data, buka Google Sheets lalu klik <strong>Bagikan</strong> &rarr; ubah akses menjadi <code>Siapa saja yang memiliki link</code> (<strong>Viewer</strong>). Toko <code>CG76</code> pada PWP &amp; Serba Periode 1 otomatis dikecualikan dari daftar Flop karena target kosong.
     </p>
@@ -262,7 +292,7 @@
     const endIdx = text.lastIndexOf("}");
     if (startIdx === -1 || endIdx === -1) throw new Error("Format respon gviz tidak valid");
     const json = JSON.parse(text.slice(startIdx, endIdx + 1));
-    const rows = json.table.rows.map(r => (r && r.c ? r.c.map(c => (c && c.v !== null && c.v !== undefined ? c.v : 0)) : []));
+    const rows = json.table.rows.map(r => (r && r.c ? r.c.map(c => (c && c.v !== null && c.v !== undefined ? c.v : "")) : []));
     cache[tabName] = rows;
     return rows;
   }
@@ -373,6 +403,116 @@
     return lines.join("\n");
   }
 
+
+  function getReportColumn(tab, tgl, shift) {
+    const sIdx = Number(shift);
+    let startRow = 5, cVal = 0;
+    if (tab === "PSM") {
+      let idx = 0;
+      if (tgl <= 7) { startRow = 5; idx = tgl - 1; }
+      else if (tgl <= 15) { startRow = 30; idx = tgl - 8; }
+      else if (tgl <= 23) { startRow = 55; idx = tgl - 16; }
+      else { startRow = 80; idx = tgl - 24; }
+      cVal = 4 + idx * 5 + sIdx;
+    } else if (tab === "PWP" || tab === "SERBA ") {
+      startRow = tgl <= 15 ? 5 : 30;
+      cVal = 4 + ((tgl - 1) % 15) * 5 + sIdx;
+    } else if (tab === "SUEGER" || tab === "CEMILAN CEBAN") {
+      startRow = tgl <= 15 ? 6 : 32;
+      cVal = 2 + ((tgl - 1) % 15) * 9 + (sIdx === 1 ? 2 : 5);
+    } else if (tab === "CONTRIBUSI MEMBER") {
+      startRow = 6;
+      cVal = 3 + (tgl - 1) * 9 + (sIdx === 1 ? 2 : 5);
+    } else {
+      startRow = 5;
+      cVal = 4 + (tgl - 1) * 5 + sIdx;
+    }
+    return { startRow, cVal };
+  }
+
+  function reportHasData(tab, rows, tgl, shift) {
+    const { startRow, cVal } = getReportColumn(tab, tgl, shift);
+    for (let i = 0; i < 20; i++) {
+      const row = rows[startRow + i];
+      if (!row) continue;
+      const code = String(row[0] || "").trim();
+      if (!code || code.toUpperCase().startsWith("AREA")) continue;
+      if ((tab === "PWP" || tab === "SERBA ") && tgl <= 15 && code.toUpperCase() === "CG76") continue;
+      const value = row[cVal];
+      if (value !== "" && value !== null && value !== undefined) return true;
+    }
+    return false;
+  }
+
+  const CHECK_ITEMS = [
+    ["PSM", "PSM"],
+    ["PWP", "PWP"],
+    ["SERBA ", "SERTIS"],
+    ["SUEGER", "SUEGER"],
+    ["CEMILAN CEBAN", "CEBAN"],
+    ["NEW MEMBER", "MEMBER"],
+    ["CONTRIBUSI MEMBER", "CONTRIBUSI MEMBER"],
+    ["TOYS", "TOYS"],
+    ["TELUR", "TELUR"]
+  ];
+
+  async function refreshChecklist(bypassCache = false) {
+    const tgl = Number(document.getElementById("selTgl").value);
+    const shift = document.getElementById("selShift").value;
+    const container = document.getElementById("checklist");
+    const meta = document.getElementById("checkMeta");
+    const output = document.getElementById("recapOutput");
+    meta.textContent = "Memeriksa data laporan yang tersimpan...";
+    try {
+      const states = [];
+      for (const [tab, label] of CHECK_ITEMS) {
+        const rows = await fetchSheet(tab, bypassCache);
+        states.push({ label, done: reportHasData(tab, rows, tgl, shift) });
+      }
+      container.innerHTML = states.map(s => `
+        <div class="check-item ${s.done ? "done" : ""}">
+          <span class="check-mark">${s.done ? "✓" : "—"}</span>${s.label}
+        </div>`).join("");
+      const doneCount = states.filter(s => s.done).length;
+      meta.textContent = `Tanggal ${String(tgl).padStart(2, "0")} Desember 2026 • Shift ${shift} • ${doneCount} dari ${states.length} laporan terdeteksi.`;
+      const lines = [
+        "*Absen REKAPAN PIC Marketing Area Pak Triyanto*",
+        "",
+        `Tgl ${String(tgl).padStart(2, "0")}-12-2026`,
+        "",
+        ...states.map(s => `${s.label}${s.done ? "✅" : ""}`),
+        "",
+        "Dateline",
+        "shift 1 17.00",
+        "Shift 2 00.00",
+        "",
+        doneCount === states.length ? "*Lengkap Terimakasih* 🙏🏻" : `*Belum Lengkap • ${doneCount}/${states.length} laporan masuk*`
+      ];
+      output.value = lines.join("\n");
+    } catch (err) {
+      meta.textContent = "Checklist gagal diperbarui. Periksa akses Google Sheets lalu tekan Refresh.";
+      output.value = "Data checklist belum dapat dibaca dari Google Sheets.";
+    }
+  }
+
+  async function copyRecap() {
+    const text = document.getElementById("recapOutput").value;
+    if (!text) return;
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) {
+      const el = document.getElementById("recapOutput");
+      el.select();
+      document.execCommand("copy");
+    }
+    setStatus("Rekapan absen berhasil disalin.", "ok");
+  }
+
+  function sendRecapWA() {
+    const text = document.getElementById("recapOutput").value;
+    if (!text) return;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  }
+
   async function renderSingle(bypassCache = false) {
     currentMode = "single";
     const tab = document.getElementById("selTab").value;
@@ -383,6 +523,7 @@
       const rows = await fetchSheet(tab, bypassCache);
       document.getElementById("output").value = parseTabData(tab, rows, tgl, shift);
       setStatus(`Siap • ${tab.trim()} • Tgl ${tgl} • Shift ${shift}`, "ok");
+      refreshChecklist(bypassCache);
     } catch (err) {
       document.getElementById("output").value = "";
       setStatus("Gagal baca Sheet. Pastikan akses link sudah 'Viewer'.", "err");
@@ -402,6 +543,7 @@
       }
       document.getElementById("output").value = chunks.join("\n\n════════════════════════\n\n");
       setStatus(`Siap • Semua 9 Tab • Tgl ${tgl} • Shift ${shift}`, "ok");
+      refreshChecklist(bypassCache);
     } catch (err) {
       document.getElementById("output").value = "";
       setStatus("Gagal baca Sheet. Pastikan akses link sudah 'Viewer'.", "err");
